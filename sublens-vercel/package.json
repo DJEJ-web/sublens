@@ -1,0 +1,6 @@
+{
+  "name": "sublens",
+  "version": "1.0.0",
+  "description": "Live YouTube subtitle translator",
+  "engines": { "node": ">=18" }
+}

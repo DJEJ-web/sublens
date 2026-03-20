@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SubLens — Live YouTube Translator</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #080b10;
+    --surface: #0f1318;
+    --surface2: #161b22;
+    --border: #1e2530;
+    --accent: #00e5ff;
+    --accent2: #ff3d71;
+    --accent3: #a259ff;
+    --text: #e8edf5;
+    --text-muted: #556070;
+    --text-dim: #8899aa;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'Syne', sans-serif; min-height: 100vh; overflow-x: hidden;
+  }
+
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px; pointer-events: none; z-index: 0;
+  }
+
+  .app {
+    position: relative; z-index: 1;
+    max-width: 1400px; margin: 0 auto;
+    padding: 24px; display: flex; flex-direction: column; gap: 20px;
+  }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 20px; border-bottom: 1px solid var(--border);
+  }
+
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 18px;
+  }
+  .logo h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo h1 span { color: var(--accent); }
+  .badge {
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+    background: rgba(0,229,255,0.1); border: 1px solid rgba(0,229,255,0.3);
+    color: var(--accent); padding: 3px 8px; border-radius: 4px; letter-spacing: 1px;
+  }
+  .status-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+  .dot.active { background: #00ff88; box-shadow: 0 0 8px #00ff88; animation: blink 2s infinite; }
+  .dot.loading { background: var(--accent); animation: blink 0.8s infinite; }
+  .dot.error { background: var(--accent2); }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .panel-header {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel-title { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text-muted); }
+  .panel-body { padding: 14px 16px; }
+
+  .api-key-input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    padding: 8px 12px; border-radius: 6px; outline: none; transition: border-color 0.2s;
+  }
+  .api-key-input:focus { border-color: var(--accent); }
+  .api-key-input::placeholder { color: var(--text-muted); }
+  .info-note {
+    font-size: 11px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace;
+    line-height: 1.5; margin-top: 8px;
+  }
+  .info-note a { color: var(--accent); text-decoration: none; }
+
+  .url-bar {
+    display: flex; gap: 10px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 12px;
+    padding: 8px 8px 8px 16px; align-items: center; transition: border-color 0.2s;
+  }
+  .url-bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,229,255,0.08); }
+  .url-bar input {
+    flex: 1; background: none; border: none; outline: none;
+    color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 13px;
+  }
+  .url-bar input::placeholder { color: var(--text-muted); }
+
+  .btn-load {
+    background: var(--accent); color: #000; border: none; border-radius: 8px;
+    padding: 10px 20px; font-family: 'Syne', sans-serif; font-weight: 700; font-size: 13px;
+    cursor: pointer; transition: all 0.2s; white-space: nowrap;
+  }
+  .btn-load:hover { background: #33ecff; transform: translateY(-1px); }
+  .btn-load:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .error-msg {
+    background: rgba(255,61,113,0.1); border: 1px solid rgba(255,61,113,0.3);
+    color: var(--accent2); padding: 10px 14px; border-radius: 8px;
+    font-size: 13px; font-family: 'JetBrains Mono', monospace; line-height: 1.5;
+  }
+
+  .main-grid { display: grid; grid-template-columns: 1fr 380px; gap: 20px; }
+  @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+  .video-panel { display: flex; flex-direction: column; gap: 12px; }
+  .video-wrapper {
+    position: relative; background: #000; border-radius: 12px;
+    overflow: hidden; aspect-ratio: 16/9; border: 1px solid var(--border);
+  }
+  #ytPC { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .video-placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px; color: var(--text-muted);
+  }
+  .play-icon {
+    width: 64px; height: 64px; border: 2px solid var(--border); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 24px;
+  }
+  .video-placeholder p { font-size: 14px; text-align: center; max-width: 200px; line-height: 1.5; }
+
+  .subtitle-bar {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 20px; min-height: 74px; display: flex; align-items: center;
+    justify-content: center; position: relative; overflow: hidden;
+  }
+  .subtitle-bar::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: linear-gradient(180deg, var(--accent), var(--accent3));
+  }
+  #subEn { font-size: 17px; font-weight: 600; text-align: center; color: var(--accent); line-height: 1.5; }
+  #subOr { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted); text-align: center; margin-top: 5px; }
+  #subIdle { color: var(--text-muted); font-size: 13px; font-family: 'JetBrains Mono', monospace; }
+
+  .right-panel { display: flex; flex-direction: column; gap: 12px; }
+
+  .setting-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .setting-row:last-child { margin-bottom: 0; }
+  .setting-label { font-size: 13px; color: var(--text-dim); }
+  .setting-value {
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--accent);
+    background: rgba(0,229,255,0.08); border: 1px solid rgba(0,229,255,0.2);
+    padding: 3px 10px; border-radius: 4px;
+  }
+  select.ss {
+    background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; padding: 4px 8px;
+    border-radius: 6px; outline: none; cursor: pointer; max-width: 170px;
+  }
+
+  .btn-go {
+    width: 100%; background: linear-gradient(135deg, var(--accent3), var(--accent));
+    color: #fff; border: none; border-radius: 8px; padding: 11px;
+    font-family: 'Syne', sans-serif; font-weight: 700; font-size: 13px;
+    cursor: pointer; transition: all 0.2s; margin-top: 4px;
+  }
+  .btn-go:hover { opacity: 0.9; transform: translateY(-1px); }
+  .btn-go:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .prog-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+  .prog-track { flex: 1; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .prog-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent3)); border-radius: 2px; transition: width 0.3s; }
+  .shimmer {
+    height: 2px; margin-top: 8px;
+    background: linear-gradient(90deg, var(--accent), var(--accent3), var(--accent));
+    background-size: 200% 100%; animation: sh 1.5s infinite; border-radius: 2px;
+  }
+  @keyframes sh { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+  .t-scroll { max-height: 400px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .t-item { padding: 8px 16px; border-left: 2px solid transparent; transition: all 0.15s; cursor: pointer; }
+  .t-item:hover { background: rgba(255,255,255,0.02); }
+  .t-item.on { border-left-color: var(--accent); background: rgba(0,229,255,0.05); }
+  .t-ts { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-muted); margin-bottom: 2px; }
+  .t-en { font-size: 13px; color: var(--text); line-height: 1.4; margin-bottom: 2px; }
+  .t-or { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted); }
+  .t-empty { padding: 24px 16px; text-align: center; color: var(--text-muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🔭</div>
+      <h1>Sub<span>Lens</span></h1>
+      <div class="badge">BETA</div>
+    </div>
+    <div class="status-row">
+      <span class="dot" id="dot"></span>
+      <span id="statusTxt">idle</span>
+    </div>
+  </header>
+
+  <div class="panel">
+    <div class="panel-header"><span class="panel-title">Anthropic API Key</span></div>
+    <div class="panel-body">
+      <input type="password" class="api-key-input" id="apiKey" placeholder="sk-ant-api03-…" />
+      <p class="info-note">Used client-side only, never stored. Get one at <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a></p>
+    </div>
+  </div>
+
+  <div class="url-bar">
+    <span style="font-size:16px">▶</span>
+    <input type="text" id="urlInput" placeholder="Paste a YouTube URL — e.g. https://www.youtube.com/watch?v=…" />
+    <button class="btn-load" onclick="loadVideo()">Load Video</button>
+  </div>
+
+  <div id="errBox" class="error-msg" style="display:none"></div>
+
+  <div class="main-grid">
+    <div class="video-panel">
+      <div class="video-wrapper" id="videoWrapper">
+        <div class="video-placeholder" id="placeholder">
+          <div class="play-icon">▶</div>
+          <p>Paste a YouTube URL above to begin</p>
+        </div>
+      </div>
+      <div class="subtitle-bar">
+        <div style="width:100%;text-align:center">
+          <div id="subIdle">— translated subtitles will appear here —</div>
+          <div id="subEn" style="display:none"></div>
+          <div id="subOr"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="right-panel">
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">Settings</span></div>
+        <div class="panel-body">
+          <div class="setting-row">
+            <span class="setting-label">Target language</span>
+            <div class="setting-value">English</div>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Show original</span>
+            <select class="ss" id="showOrig"><option value="yes">Yes</option><option value="no">No</option></select>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Detected lang</span>
+            <div class="setting-value" id="detLang">—</div>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Caption track</span>
+            <select class="ss" id="trackSelect"><option>— load a video —</option></select>
+          </div>
+          <button class="btn-go" id="goBtn" onclick="startTranslation()" disabled>✦ Translate Captions</button>
+        </div>
+      </div>
+
+      <div class="panel" id="progPanel" style="display:none">
+        <div class="panel-header"><span class="panel-title">Progress</span></div>
+        <div class="panel-body">
+          <div class="prog-row">
+            <span id="progLbl">0 / 0</span>
+            <div class="prog-track"><div class="prog-fill" id="progFill" style="width:0%"></div></div>
+          </div>
+          <div class="shimmer" id="shimmer" style="display:none"></div>
+        </div>
+      </div>
+
+      <div class="panel" style="flex:1">
+        <div class="panel-header">
+          <span class="panel-title">Transcript</span>
+          <span id="tCount" style="font-size:11px;color:var(--text-muted);font-family:'JetBrains Mono',monospace">0 lines</span>
+        </div>
+        <div class="t-scroll" id="tScroll">
+          <div class="t-empty">Translate a video to see the full transcript.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const fmt = s => { const m = Math.floor(s/60), sec = Math.floor(s%60); return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`; };
+
+let videoId = null, ytPlayer = null, tracks = [], translated = [], syncTick = null, curIdx = -1;
+
+function setStatus(cls, txt) { $('dot').className = 'dot ' + cls; $('statusTxt').textContent = txt; }
+function showErr(msg) {
+  const b = $('errBox'); b.innerHTML = '⚠ ' + esc(msg); b.style.display = 'block';
+  setTimeout(() => b.style.display = 'none', 12000);
+}
+
+// ── YouTube IFrame API ─────────────────────────────────────────────
+(function(){ const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); })();
+
+window.onYouTubeIframeAPIReady = function() { if (videoId) doEmbed(videoId); };
+
+function doEmbed(vid) {
+  $('placeholder').style.display = 'none';
+  const old = document.getElementById('ytPC');
+  if (old) old.remove();
+  if (ytPlayer) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; }
+  const div = document.createElement('div');
+  div.id = 'ytPC';
+  div.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+  $('videoWrapper').appendChild(div);
+  ytPlayer = new YT.Player('ytPC', {
+    width: '100%', height: '100%', videoId: vid,
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
+    events: {
+      onReady: () => setStatus('active', 'video ready'),
+      onError: e => setStatus('error', 'player error ' + e.data),
+    }
+  });
+}
+
+function extractId(url) {
+  try {
+    const u = new URL(url.trim());
+    if (u.hostname === 'youtu.be') return u.pathname.slice(1).split('?')[0];
+    if (u.hostname.includes('youtube.com')) return u.searchParams.get('v');
+  } catch {}
+  const m = url.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+// ── Load video ─────────────────────────────────────────────────────
+async function loadVideo() {
+  const url = $('urlInput').value.trim();
+  if (!url) return showErr('Paste a YouTube URL first.');
+  const vid = extractId(url);
+  if (!vid) return showErr('Could not find a video ID in that URL.');
+
+  videoId = vid; translated = []; curIdx = -1;
+  $('goBtn').disabled = true;
+  $('trackSelect').innerHTML = '<option>Scanning…</option>';
+  renderTranscript();
+  setStatus('loading', 'loading…');
+
+  if (window.YT && YT.Player) doEmbed(vid);
+  await discoverTracks();
+
+  clearInterval(syncTick);
+  syncTick = setInterval(syncSubs, 200);
+}
+
+// ── Caption API calls (go through /api/captions — no CORS) ─────────
+async function apiGet(params) {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`/api/captions?${qs}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || 'API error ' + res.status);
+  }
+  return res;
+}
+
+async function discoverTracks() {
+  try {
+    const res = await apiGet({ action: 'tracks', videoId });
+    const data = await res.json();
+
+    if (!data.tracks || !data.tracks.length) {
+      // Offer a fallback slot so user can still attempt translation
+      tracks = [{ lang: 'en', name: '', kind: 'asr', baseUrl: '', label: 'Default (auto-detect)' }];
+    } else {
+      tracks = data.tracks;
+    }
+
+    $('trackSelect').innerHTML = tracks.map((t, i) =>
+      `<option value="${i}">${esc(t.label)}${t.lang ? ' [' + t.lang + ']' : ''}</option>`
+    ).join('');
+    $('goBtn').disabled = false;
+    setStatus('active', tracks.length + ' track(s) found');
+  } catch (e) {
+    tracks = [{ lang: 'en', name: '', kind: 'asr', baseUrl: '', label: 'Default (try anyway)' }];
+    $('trackSelect').innerHTML = '<option value="0">Default (try anyway)</option>';
+    $('goBtn').disabled = false;
+    setStatus('active', 'ready (track scan failed)');
+    console.warn('[SubLens] track discovery failed:', e.message);
+  }
+}
+
+async function fetchCaptionXml(track) {
+  const params = { action: 'xml', videoId };
+  if (track.baseUrl) params.baseUrl = track.baseUrl;
+  else if (track.lang) { params.lang = track.lang; if (track.name) params.name = track.name; }
+
+  const res = await apiGet(params);
+  const xml = await res.text();
+
+  if (!xml || xml.trim() === '') throw new Error('No caption data returned.');
+  return parseXml(xml);
+}
+
+function parseXml(raw) {
+  const doc = new DOMParser().parseFromString(raw, 'text/xml');
+  const items = [];
+
+  // srv3 format
+  doc.querySelectorAll('p').forEach(p => {
+    const start = parseInt(p.getAttribute('t') || '0') / 1000;
+    const dur   = parseInt(p.getAttribute('d') || '2000') / 1000;
+    const text  = p.textContent.replace(/\s+/g, ' ').trim();
+    if (text) items.push({ start, dur, text });
+  });
+
+  // v1 fallback
+  if (!items.length) {
+    doc.querySelectorAll('text').forEach(t => {
+      const start = parseFloat(t.getAttribute('start') || '0');
+      const dur   = parseFloat(t.getAttribute('dur') || '2');
+      const text  = t.textContent
+        .replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/&quot;/g,'"')
+        .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
+      if (text) items.push({ start, dur, text });
+    });
+  }
+  return items;
+}
+
+// ── Translation ────────────────────────────────────────────────────
+async function startTranslation() {
+  const apiKey = $('apiKey').value.trim();
+  if (!apiKey) return showErr('Enter your Anthropic API key first.');
+  if (!videoId) return showErr('Load a video first.');
+
+  const idx = parseInt($('trackSelect').value) || 0;
+  const track = tracks[idx];
+  if (!track) return showErr('No caption track selected.');
+
+  $('goBtn').disabled = true;
+  $('progPanel').style.display = 'block';
+  $('shimmer').style.display = 'block';
+  setStatus('loading', 'fetching captions…');
+  translated = []; curIdx = -1;
+
+  try {
+    const caps = await fetchCaptionXml(track);
+    if (!caps.length) throw new Error('No caption lines found — this video may not have captions available.');
+
+    $('detLang').textContent = track.lang || 'auto';
+    const total = caps.length;
+    $('progLbl').textContent = `0 / ${total}`;
+    setStatus('loading', `translating ${total} lines…`);
+
+    const alreadyEn = track.lang === 'en' || track.label.toLowerCase().includes('english');
+    const BATCH = 25;
+
+    for (let i = 0; i < caps.length; i += BATCH) {
+      const batch = caps.slice(i, i + BATCH);
+
+      if (alreadyEn) {
+        batch.forEach(c => translated.push({ start: c.start, dur: c.dur, original: c.text, english: c.text }));
+      } else {
+        const numbered = batch.map((c, j) => `[${j}] ${c.text}`).join('\n');
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify({
+            model: 'claude-haiku-4-5-20251001',
+            max_tokens: 2048,
+            messages: [{
+              role: 'user',
+              content: `Translate each subtitle line to natural English. Output ONLY a valid JSON array of strings (same order, same count). No explanation, no markdown.\n\n${numbered}`,
+            }],
+          }),
+        });
+
+        if (!res.ok) {
+          const e = await res.json().catch(() => ({}));
+          throw new Error(e?.error?.message || `Anthropic API error ${res.status}`);
+        }
+
+        const data = await res.json();
+        if (data.error) throw new Error(data.error.message);
+
+        let txs;
+        try {
+          let txt = data.content[0].text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+          txs = JSON.parse(txt);
+          if (!Array.isArray(txs)) throw 0;
+        } catch {
+          const m = data.content[0].text.match(/\[[\s\S]*\]/);
+          txs = m ? JSON.parse(m[0]) : batch.map(c => c.text);
+        }
+
+        batch.forEach((c, j) => translated.push({
+          start: c.start, dur: c.dur, original: c.text,
+          english: typeof txs[j] === 'string' ? txs[j] : c.text,
+        }));
+      }
+
+      const done = Math.min(i + BATCH, total);
+      $('progLbl').textContent = `${done} / ${total}`;
+      $('progFill').style.width = `${(done / total) * 100}%`;
+      renderTranscript();
+      if (!alreadyEn && i + BATCH < caps.length) await sleep(120);
+    }
+
+    $('shimmer').style.display = 'none';
+    $('goBtn').disabled = false;
+    setStatus('active', `✓ ${translated.length} lines ready`);
+    renderTranscript();
+
+  } catch (e) {
+    $('shimmer').style.display = 'none';
+    $('goBtn').disabled = false;
+    setStatus('error', 'error');
+    showErr(e.message);
+    console.error('[SubLens]', e);
+  }
+}
+
+// ── Subtitle sync ──────────────────────────────────────────────────
+function syncSubs() {
+  if (!translated.length || !ytPlayer) return;
+  let t = 0;
+  try { t = ytPlayer.getCurrentTime() || 0; } catch { return; }
+
+  let idx = -1;
+  for (let i = 0; i < translated.length; i++) {
+    const c = translated[i];
+    if (t >= c.start - 0.1 && t < c.start + c.dur + 0.4) { idx = i; break; }
+  }
+  if (idx === curIdx) return;
+  curIdx = idx;
+
+  const item = idx >= 0 ? translated[idx] : null;
+  const showOrig = $('showOrig').value === 'yes';
+  if (item) {
+    $('subIdle').style.display = 'none';
+    $('subEn').style.display = 'block';
+    $('subEn').textContent = item.english;
+    $('subOr').textContent = showOrig && item.original !== item.english ? item.original : '';
+  } else {
+    $('subIdle').style.display = 'block';
+    $('subEn').style.display = 'none';
+    $('subOr').textContent = '';
+  }
+
+  document.querySelectorAll('.t-item').forEach((el, i) => el.classList.toggle('on', i === idx));
+  if (idx >= 0) {
+    const el = document.getElementById('ti' + idx);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+// ── Transcript ─────────────────────────────────────────────────────
+function renderTranscript() {
+  const showOrig = $('showOrig').value === 'yes';
+  $('tCount').textContent = translated.length + ' lines';
+  if (!translated.length) {
+    $('tScroll').innerHTML = '<div class="t-empty">Translate a video to see the full transcript.</div>';
+    return;
+  }
+  $('tScroll').innerHTML = translated.map((c, i) => `
+    <div class="t-item${i === curIdx ? ' on' : ''}" id="ti${i}" onclick="seekTo(${c.start})">
+      <div class="t-ts">${fmt(c.start)}</div>
+      <div class="t-en">${esc(c.english)}</div>
+      ${showOrig && c.original !== c.english ? `<div class="t-or">${esc(c.original)}</div>` : ''}
+    </div>`).join('');
+}
+
+function seekTo(t) { try { if (ytPlayer) ytPlayer.seekTo(t, true); } catch {} }
+
+$('urlInput').addEventListener('keydown', e => { if (e.key === 'Enter') loadVideo(); });
+$('showOrig').addEventListener('change', () => { renderTranscript(); syncSubs(); });
+</script>
+</body>
+</html>
