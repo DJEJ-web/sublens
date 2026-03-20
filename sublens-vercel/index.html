@@ -308,7 +308,10 @@ function showErr(msg) {
 // ── YouTube IFrame API ─────────────────────────────────────────────
 (function(){ const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); })();
 
-window.onYouTubeIframeAPIReady = function() { if (videoId) doEmbed(videoId); };
+window.onYouTubeIframeAPIReady = function() {
+  window._ytApiReady = true;
+  if (videoId) doEmbed(videoId);
+};
 
 function doEmbed(vid) {
   $('placeholder').style.display = 'none';
@@ -346,13 +349,21 @@ async function loadVideo() {
   const vid = extractId(url);
   if (!vid) return showErr('Could not find a video ID in that URL.');
 
-  videoId = vid; translated = []; curIdx = -1;
+  videoId = vid; translated = []; curIdx = -1; tracks = [];
   $('goBtn').disabled = true;
   $('trackSelect').innerHTML = '<option>Scanning…</option>';
+  $('detLang').textContent = '—';
+  $('progPanel').style.display = 'none';
+  $('progFill').style.width = '0%';
+  // Reset subtitle display
+  $('subIdle').style.display = 'block';
+  $('subEn').style.display = 'none';
+  $('subOr').textContent = '';
   renderTranscript();
   setStatus('loading', 'loading…');
 
-  if (window.YT && YT.Player) doEmbed(vid);
+  if (window._ytApiReady && YT.Player) doEmbed(vid);
+  // else: onYouTubeIframeAPIReady will call doEmbed when ready
   await discoverTracks();
 
   clearInterval(syncTick);
@@ -362,7 +373,12 @@ async function loadVideo() {
 // ── Caption API calls (go through /api/captions — no CORS) ─────────
 async function apiGet(params) {
   const qs = new URLSearchParams(params).toString();
-  const res = await fetch(`/api/captions?${qs}`);
+  let res;
+  try {
+    res = await fetch(`/api/captions?${qs}`);
+  } catch (e) {
+    throw new Error('Network error — are you offline? (' + e.message + ')');
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || 'API error ' + res.status);
@@ -391,8 +407,9 @@ async function discoverTracks() {
     tracks = [{ lang: 'en', name: '', kind: 'asr', baseUrl: '', label: 'Default (try anyway)' }];
     $('trackSelect').innerHTML = '<option value="0">Default (try anyway)</option>';
     $('goBtn').disabled = false;
-    setStatus('active', 'ready (track scan failed)');
+    setStatus('active', 'ready — click Translate to try');
     console.warn('[SubLens] track discovery failed:', e.message);
+    // Don't showErr here — it's non-fatal, user can still attempt translation
   }
 }
 
@@ -499,15 +516,18 @@ async function startTranslation() {
         try {
           let txt = data.content[0].text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
           txs = JSON.parse(txt);
-          if (!Array.isArray(txs)) throw 0;
+          if (!Array.isArray(txs)) throw new Error('not array');
         } catch {
-          const m = data.content[0].text.match(/\[[\s\S]*\]/);
-          txs = m ? JSON.parse(m[0]) : batch.map(c => c.text);
+          const m = data.content[0].text.match(/\[[\s\S]*?\]/);
+          try { txs = m ? JSON.parse(m[0]) : null; } catch { txs = null; }
+          if (!txs) txs = batch.map(c => c.text);
         }
+        // Pad if Claude returned fewer items than expected
+        while (txs.length < batch.length) txs.push(batch[txs.length].text);
 
         batch.forEach((c, j) => translated.push({
           start: c.start, dur: c.dur, original: c.text,
-          english: typeof txs[j] === 'string' ? txs[j] : c.text,
+          english: typeof txs[j] === 'string' && txs[j].trim() ? txs[j] : c.text,
         }));
       }
 
@@ -536,12 +556,20 @@ async function startTranslation() {
 function syncSubs() {
   if (!translated.length || !ytPlayer) return;
   let t = 0;
-  try { t = ytPlayer.getCurrentTime() || 0; } catch { return; }
+  try {
+    // getPlayerState() === 1 means playing, -1 means unstarted
+    // Avoid calling getCurrentTime before player is ready (throws)
+    const state = ytPlayer.getPlayerState();
+    if (state === -1 || state === undefined) return;
+    t = ytPlayer.getCurrentTime() || 0;
+  } catch { return; }
 
   let idx = -1;
   for (let i = 0; i < translated.length; i++) {
     const c = translated[i];
-    if (t >= c.start - 0.1 && t < c.start + c.dur + 0.4) { idx = i; break; }
+    // Use at least 1.5s duration so 0-duration captions still show briefly
+    const dur = Math.max(c.dur, 1.5);
+    if (t >= c.start - 0.1 && t < c.start + dur + 0.3) { idx = i; break; }
   }
   if (idx === curIdx) return;
   curIdx = idx;
